@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
-        android:label="pmobile_cpmk04_h1d024060_paket0"
+        android:label="Konsultasi Dosen"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
