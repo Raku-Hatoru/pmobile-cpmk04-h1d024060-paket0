@@ -5,6 +5,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'app/routes/app_pages.dart';
+import 'app/services/auth_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -16,13 +17,21 @@ Future<void> main() async {
   final supabaseUrl = dotenv.maybeGet('SUPABASE_URL')?.trim() ?? '';
   final supabaseAnonKey = dotenv.maybeGet('SUPABASE_ANON_KEY')?.trim() ?? '';
 
+  var supabaseReady = false;
   // Inisialisasi Supabase dilakukan setelah URL dan anon key tersedia di .env.
   if (supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty) {
     await Supabase.initialize(
       url: supabaseUrl,
       publishableKey: supabaseAnonKey,
     );
+    supabaseReady = true;
   }
+
+  // Daftarkan AuthService permanen agar status sesi selalu tersedia bagi middleware dan controller.
+  Get.put<AuthService>(
+    AuthService(isSupabaseReady: supabaseReady),
+    permanent: true,
+  );
 
   runApp(const BookingKonsultasiApp());
 }

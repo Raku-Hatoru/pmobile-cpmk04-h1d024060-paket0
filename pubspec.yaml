@@ -38,6 +38,7 @@ dependencies:
   get: ^4.7.3
   flutter_dotenv: ^6.0.2
   intl: ^0.20.3
+  http: ^1.6.0
 
 dev_dependencies:
   flutter_test:
