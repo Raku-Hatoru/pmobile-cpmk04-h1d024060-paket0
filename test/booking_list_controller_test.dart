@@ -73,6 +73,13 @@ class _FakePaginatedBookingRepository implements BookingRepository {
 
   @override
   Future<void> deleteBooking(int id) => throw UnimplementedError();
+
+  @override
+  Future<List<String>> getSesiTerisi({
+    required int dosenId,
+    required DateTime tanggal,
+  }) async =>
+      const [];
 }
 
 List<Booking> _buildBookings(int count) {

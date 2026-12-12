@@ -8,6 +8,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class ErrorMapper {
   ErrorMapper._();
 
+  /// Bernilai true jika error berasal dari unique constraint anti-bentrok (`23505`).
+  static bool isDuplicateSlot(Object error) {
+    return error is PostgrestException && error.code == '23505';
+  }
+
   /// Mengubah [error] menjadi pesan yang ramah bagi pengguna.
   static String map(Object error) {
     if (error is PostgrestException) {

@@ -26,6 +26,10 @@ abstract class BookingRepository {
   });
   Future<Booking> cancelBooking(int id);
   Future<void> deleteBooking(int id);
+  Future<List<String>> getSesiTerisi({
+    required int dosenId,
+    required DateTime tanggal,
+  });
 }
 
 /// Service Supabase untuk operasi data pada tabel `public.booking`.
@@ -168,5 +172,32 @@ class BookingService implements BookingRepository {
         code: '42501',
       );
     }
+  }
+
+  @override
+  Future<List<String>> getSesiTerisi({
+    required int dosenId,
+    required DateTime tanggal,
+  }) async {
+    // Memanggil fungsi SECURITY DEFINER `sesi_terisi` lewat RPC agar slot terisi
+    // milik mahasiswa lain tetap terdeteksi tanpa membuka data booking mereka (RLS).
+    final result = await _client.rpc<dynamic>(
+      'sesi_terisi',
+      params: {
+        'p_dosen_id': dosenId,
+        'p_tanggal': Formatters.toApiDate(tanggal),
+      },
+    );
+
+    if (result is! List) return const [];
+    return result
+        .map((row) {
+          if (row is Map) {
+            return row['sesi']?.toString() ?? '';
+          }
+          return row?.toString() ?? '';
+        })
+        .where((s) => s.isNotEmpty)
+        .toList();
   }
 }

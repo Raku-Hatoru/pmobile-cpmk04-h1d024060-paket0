@@ -84,6 +84,19 @@ class _FakeBookingRepository implements BookingRepository {
   final List<Booking> items;
   int _nextId = 100;
   bool throwOffline = false;
+  bool throwDuplicateOnCreate = false;
+  List<String> occupiedSessions = [];
+
+  @override
+  Future<List<String>> getSesiTerisi({
+    required int dosenId,
+    required DateTime tanggal,
+  }) async {
+    if (throwOffline) {
+      throw const SocketException('No internet');
+    }
+    return List<String>.from(occupiedSessions);
+  }
 
   @override
   Future<List<Booking>> getBookings({
@@ -121,6 +134,13 @@ class _FakeBookingRepository implements BookingRepository {
     required String sesi,
     required String topik,
   }) async {
+    if (throwDuplicateOnCreate) {
+      occupiedSessions = [...occupiedSessions, sesi];
+      throw const PostgrestException(
+        message: 'duplicate',
+        code: '23505',
+      );
+    }
     final created = Booking(
       id: _nextId++,
       userId: 'user-1',
@@ -432,6 +452,57 @@ void main() {
 
     expect(Get.currentRoute, Routes.bookings);
     expect(find.text('Konsultasi rancangan bab 3'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Form menampilkan sesi terisi nonaktif dan menangani error bentrok 23505',
+      (WidgetTester tester) async {
+    final repo = _FakeBookingRepository()
+      ..occupiedSessions = ['13.00']
+      ..throwDuplicateOnCreate = true;
+    Get.put<AuthService>(
+      _FakeAuthService(loggedIn: true, email: 'mhs@unsoed.ac.id'),
+      permanent: true,
+    );
+    Get.put<BookingRepository>(repo, permanent: true);
+    Get.put<DosenRepository>(_FakeDosenRepository(), permanent: true);
+
+    await tester.pumpWidget(const BookingKonsultasiApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Tambah'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byType(DropdownButtonFormField<int>));
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dr. Ahmad Fauzi, M.Kom. (DSN01)').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Pilih tanggal konsultasi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pilih'));
+    await tester.pumpAndSettle();
+
+    // Sesi 13.00 tampil nonaktif dengan label (Terisi) dan tidak bisa dipilih.
+    expect(find.text('13.00 WIB (Terisi)'), findsOneWidget);
+    await tester.tap(find.text('13.00 WIB (Terisi)'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('10.00 WIB'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField).last,
+      'Konsultasi bentrok sesi',
+    );
+
+    await tester.ensureVisible(find.text('Simpan Booking'));
+    await tester.tap(find.text('Simpan Booking'));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sesi sudah dipesan mahasiswa lain'), findsWidgets);
+    expect(find.text('10.00 WIB (Terisi)'), findsOneWidget);
   });
 
   testWidgets('Ubah booking hanya berlaku untuk status menunggu', (

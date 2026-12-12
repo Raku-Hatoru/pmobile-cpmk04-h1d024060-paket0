@@ -30,9 +30,12 @@ class BookingFormController extends GetxController {
   final topikController = TextEditingController();
 
   final dosenList = <Dosen>[].obs;
+  final sesiTerisi = <String>[].obs;
   final isLoadingInit = true.obs;
+  final isLoadingSesi = false.obs;
   final isSubmitting = false.obs;
   final initErrorMessage = ''.obs;
+  final sesiErrorMessage = ''.obs;
   final submitErrorMessage = ''.obs;
 
   final selectedDosenId = RxnInt();
@@ -41,6 +44,7 @@ class BookingFormController extends GetxController {
   final existingBooking = Rxn<Booking>();
 
   int? _targetId;
+  int _sesiRequestVersion = 0;
 
   bool get isEditMode => _targetId != null || existingBooking.value != null;
 
@@ -65,8 +69,7 @@ class BookingFormController extends GetxController {
       _targetId = arg.id;
       _applyBookingFields(arg);
     } else {
-      _targetId =
-          editingBookingId ?? int.tryParse(Get.parameters['id'] ?? '');
+      _targetId = editingBookingId ?? int.tryParse(Get.parameters['id'] ?? '');
     }
     loadInitialData();
   }
@@ -112,19 +115,81 @@ class BookingFormController extends GetxController {
     } finally {
       isLoadingInit.value = false;
     }
+
+    if (initErrorMessage.value.isEmpty &&
+        selectedDosenId.value != null &&
+        selectedTanggal.value != null) {
+      await loadSesiTerisi();
+    }
+  }
+
+  /// Mengembalikan true bila [sesi] merupakan slot milik booking yang sedang diedit
+  /// pada dosen dan tanggal yang sama, sehingga tetap boleh dipilih.
+  bool _isOwnExistingSlot(String sesi) {
+    final existing = existingBooking.value;
+    final dosenId = selectedDosenId.value;
+    final tanggal = selectedTanggal.value;
+    if (existing == null || dosenId == null || tanggal == null) {
+      return false;
+    }
+    final sameDate = existing.tanggal.year == tanggal.year &&
+        existing.tanggal.month == tanggal.month &&
+        existing.tanggal.day == tanggal.day;
+    return existing.dosenId == dosenId && sameDate && existing.sesi == sesi;
+  }
+
+  /// Memanggil `rpc('sesi_terisi')` untuk menonaktifkan sesi yang sudah dipesan.
+  Future<void> loadSesiTerisi() async {
+    final dosenId = selectedDosenId.value;
+    final tanggal = selectedTanggal.value;
+    if (dosenId == null || tanggal == null) {
+      sesiTerisi.clear();
+      sesiErrorMessage.value = '';
+      isLoadingSesi.value = false;
+      return;
+    }
+
+    final requestVersion = ++_sesiRequestVersion;
+    isLoadingSesi.value = true;
+    sesiErrorMessage.value = '';
+    try {
+      final occupied = await _bookingRepository.getSesiTerisi(
+        dosenId: dosenId,
+        tanggal: tanggal,
+      );
+      if (requestVersion != _sesiRequestVersion) return;
+
+      final disabled = occupied.where((s) => !_isOwnExistingSlot(s)).toList();
+      sesiTerisi.assignAll(disabled);
+
+      final current = selectedSesi.value;
+      if (current != null && disabled.contains(current)) {
+        selectedSesi.value = null;
+      }
+    } catch (error) {
+      if (requestVersion != _sesiRequestVersion) return;
+      sesiErrorMessage.value = ErrorMapper.map(error);
+    } finally {
+      if (requestVersion == _sesiRequestVersion) {
+        isLoadingSesi.value = false;
+      }
+    }
   }
 
   void setDosen(int? dosenId) {
     selectedDosenId.value = dosenId;
     clearSubmitError();
+    loadSesiTerisi();
   }
 
   void setTanggal(DateTime tanggal) {
     selectedTanggal.value = DateTime(tanggal.year, tanggal.month, tanggal.day);
     clearSubmitError();
+    loadSesiTerisi();
   }
 
   void setSesi(String sesi) {
+    if (sesiTerisi.contains(sesi)) return;
     selectedSesi.value = sesi;
     clearSubmitError();
   }
@@ -199,6 +264,10 @@ class BookingFormController extends GetxController {
     } catch (error) {
       final message = ErrorMapper.map(error);
       submitErrorMessage.value = message;
+      // Bila terjadi bentrok (23505), muat ulang daftar sesi terisi dari server.
+      if (ErrorMapper.isDuplicateSlot(error)) {
+        await loadSesiTerisi();
+      }
       _showSnackbar('Gagal Menyimpan', message, isError: true);
       return false;
     } finally {

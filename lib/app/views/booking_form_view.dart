@@ -273,22 +273,101 @@ class _BookingFormViewState extends State<BookingFormView> {
                             ),
                             child: Obx(() {
                               final currentSesi = controller.selectedSesi.value;
-                              return Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: BookingConstants.sesiTersedia
-                                    .map(
-                                      (sesi) => ChoiceChip(
-                                        label: Text('$sesi WIB'),
-                                        selected: currentSesi == sesi,
-                                        onSelected: (selected) {
-                                          if (!selected) return;
-                                          controller.setSesi(sesi);
-                                          field.didChange(sesi);
-                                        },
+                              final occupied = controller.sesiTerisi.toSet();
+                              final isLoadingSesi =
+                                  controller.isLoadingSesi.value;
+                              final sesiError =
+                                  controller.sesiErrorMessage.value;
+                              final readyToPick =
+                                  controller.selectedDosenId.value != null &&
+                                      controller.selectedTanggal.value != null;
+
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (!readyToPick)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Text(
+                                        'Pilih dosen dan tanggal untuk melihat sesi yang tersedia.',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color:
+                                                  colorScheme.onSurfaceVariant,
+                                            ),
                                       ),
-                                    )
-                                    .toList(),
+                                    ),
+                                  if (isLoadingSesi)
+                                    const Padding(
+                                      padding: EdgeInsets.only(bottom: 8),
+                                      child: Row(
+                                        children: [
+                                          SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                          SizedBox(width: 8),
+                                          Text(
+                                            'Memeriksa ketersediaan sesi...',
+                                            style: TextStyle(fontSize: 12),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  if (sesiError.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              sesiError,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: colorScheme.error,
+                                              ),
+                                            ),
+                                          ),
+                                          TextButton(
+                                            onPressed:
+                                                controller.loadSesiTerisi,
+                                            child: const Text('Muat Ulang'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: BookingConstants.sesiTersedia
+                                        .map((sesi) {
+                                      final isOccupied =
+                                          occupied.contains(sesi);
+                                      return ChoiceChip(
+                                        label: Text(
+                                          isOccupied
+                                              ? '$sesi WIB (Terisi)'
+                                              : '$sesi WIB',
+                                        ),
+                                        selected:
+                                            !isOccupied && currentSesi == sesi,
+                                        onSelected:
+                                            (isOccupied || isLoadingSesi)
+                                                ? null
+                                                : (selected) {
+                                                    if (!selected) return;
+                                                    controller.setSesi(sesi);
+                                                    field.didChange(sesi);
+                                                  },
+                                      );
+                                    }).toList(),
+                                  ),
+                                ],
                               );
                             }),
                           );
