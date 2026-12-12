@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
@@ -80,13 +82,32 @@ class _FakeBookingRepository implements BookingRepository {
       : items = List<Booking>.from(initial ?? []);
 
   final List<Booking> items;
-  int _nextId = 10;
+  int _nextId = 100;
+  bool throwOffline = false;
 
   @override
-  Future<List<Booking>> getBookings() async => List<Booking>.from(items);
+  Future<List<Booking>> getBookings({
+    String? search,
+    int from = 0,
+    int to = 9,
+  }) async {
+    if (throwOffline) {
+      throw const SocketException('No internet');
+    }
+    final keyword = (search ?? '').trim().toLowerCase();
+    final filtered = keyword.isEmpty
+        ? items
+        : items.where((b) => b.topik.toLowerCase().contains(keyword)).toList();
+    if (from >= filtered.length) return [];
+    final end = (to + 1).clamp(0, filtered.length);
+    return List<Booking>.from(filtered.sublist(from, end));
+  }
 
   @override
   Future<Booking?> getBookingById(int id) async {
+    if (throwOffline) {
+      throw const SocketException('No internet');
+    }
     for (final item in items) {
       if (item.id == id) return item;
     }
@@ -139,6 +160,19 @@ class _FakeBookingRepository implements BookingRepository {
     );
     items[idx] = updated;
     return updated;
+  }
+
+  @override
+  Future<Booking> cancelBooking(int id) async {
+    final idx = items.indexWhere((e) => e.id == id);
+    final updated = items[idx].copyWith(status: BookingConstants.statusBatal);
+    items[idx] = updated;
+    return updated;
+  }
+
+  @override
+  Future<void> deleteBooking(int id) async {
+    items.removeWhere((e) => e.id == id);
   }
 }
 
@@ -244,6 +278,110 @@ void main() {
     expect(find.text('Hapus Booking'), findsNothing);
   });
 
+  testWidgets('Batalkan dan hapus booking lewat Get.dialog dan Get.snackbar', (
+    WidgetTester tester,
+  ) async {
+    final repo = _FakeBookingRepository(_sampleBookings());
+    Get.put<AuthService>(
+      _FakeAuthService(loggedIn: true, email: 'mhs@unsoed.ac.id'),
+      permanent: true,
+    );
+    Get.put<BookingRepository>(repo, permanent: true);
+    Get.put<DosenRepository>(_FakeDosenRepository(), permanent: true);
+
+    await tester.pumpWidget(const BookingKonsultasiApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Bimbingan bab 1 proposal skripsi'));
+    await tester.pumpAndSettle();
+
+    // Batalkan booking lewat dialog konfirmasi.
+    await tester.ensureVisible(find.text('Batalkan Booking'));
+    await tester.tap(find.text('Batalkan Booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Batalkan Booking?'), findsOneWidget);
+
+    await tester.tap(find.text('Ya, Batalkan'));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(repo.items.first.status, BookingConstants.statusBatal);
+    expect(find.text('Ubah Booking'), findsNothing);
+    expect(find.text('Hapus Booking'), findsOneWidget);
+
+    // Hapus booking berstatus batal lewat dialog konfirmasi.
+    await tester.ensureVisible(find.text('Hapus Booking'));
+    await tester.tap(find.text('Hapus Booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hapus Booking?'), findsOneWidget);
+
+    await tester.tap(find.text('Ya, Hapus'));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    expect(Get.currentRoute, Routes.bookings);
+    expect(find.text('Bimbingan bab 1 proposal skripsi'), findsNothing);
+  });
+
+  testWidgets(
+      'Pencarian server dengan debounce, paginasi, dan error offline dengan Coba Lagi',
+      (WidgetTester tester) async {
+    final many = List.generate(
+      12,
+      (i) => Booking(
+        id: i + 1,
+        userId: 'user-1',
+        dosenId: 1,
+        tanggal: DateTime(2026, 12, 14).add(Duration(days: i % 5)),
+        sesi: BookingConstants.sesiTersedia[i % 4],
+        topik: i == 11 ? 'Topik akhir unik' : 'Topik konsultasi ${i + 1}',
+        status: BookingConstants.statusMenunggu,
+        dosen: const Dosen(
+          id: 1,
+          nama: 'Dr. Ahmad Fauzi, M.Kom.',
+          kode: 'DSN01',
+          bidang: 'RPL',
+        ),
+      ),
+    );
+    final repo = _FakeBookingRepository(many);
+    Get.put<AuthService>(
+      _FakeAuthService(loggedIn: true, email: 'mhs@unsoed.ac.id'),
+      permanent: true,
+    );
+    Get.put<BookingRepository>(repo, permanent: true);
+    Get.put<DosenRepository>(_FakeDosenRepository(), permanent: true);
+
+    await tester.pumpWidget(const BookingKonsultasiApp());
+    await tester.pumpAndSettle();
+
+    // Awal hanya 10 data dimuat, scroll ke bawah memicu paginasi halaman ke-2 (item ke-12).
+    expect(find.text('Topik akhir unik'), findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, -1200));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    expect(find.text('Topik akhir unik'), findsOneWidget);
+
+    // Cari topik dengan debounce 400 ms.
+    await tester.enterText(find.byType(TextField), 'akhir unik');
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+    expect(find.text('Topik akhir unik'), findsOneWidget);
+    expect(find.text('Topik konsultasi 1'), findsNothing);
+
+    // Uji error offline + tombol Coba Lagi.
+    repo.throwOffline = true;
+    await tester.tap(find.byIcon(Icons.clear));
+    await tester.pumpAndSettle();
+    expect(find.text('Tidak ada koneksi internet. Coba lagi'), findsOneWidget);
+    expect(find.text('Coba Lagi'), findsOneWidget);
+
+    repo.throwOffline = false;
+    await tester.tap(find.text('Coba Lagi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Topik konsultasi 1'), findsOneWidget);
+  });
+
   testWidgets('Tambah booking memvalidasi form lalu menyimpan dan kembali', (
     WidgetTester tester,
   ) async {
@@ -257,12 +395,10 @@ void main() {
     await tester.pumpWidget(const BookingKonsultasiApp());
     await tester.pumpAndSettle();
 
-    // Buka form tambah via FAB.
     await tester.tap(find.text('Tambah'));
     await tester.pumpAndSettle();
     expect(Get.currentRoute, Routes.bookingCreate);
 
-    // Submit kosong memunculkan pesan validasi Bahasa Indonesia.
     await tester.ensureVisible(find.text('Simpan Booking'));
     await tester.tap(find.text('Simpan Booking'));
     await tester.pumpAndSettle();
@@ -271,24 +407,21 @@ void main() {
     expect(find.text('Sesi wajib dipilih'), findsOneWidget);
     expect(find.text('Topik wajib diisi'), findsOneWidget);
 
-    // Pilih dosen.
     await tester.ensureVisible(find.byType(DropdownButtonFormField<int>));
     await tester.tap(find.byType(DropdownButtonFormField<int>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Dr. Ahmad Fauzi, M.Kom. (DSN01)').last);
     await tester.pumpAndSettle();
 
-    // Pilih tanggal hari kerja via DatePicker.
     await tester.tap(find.text('Pilih tanggal konsultasi'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pilih'));
     await tester.pumpAndSettle();
 
-    // Pilih sesi dan isi topik.
     await tester.tap(find.text('10.00 WIB'));
     await tester.pumpAndSettle();
     await tester.enterText(
-      find.byType(TextFormField),
+      find.byType(TextFormField).last,
       'Konsultasi rancangan bab 3',
     );
 
@@ -318,7 +451,6 @@ void main() {
     await tester.pumpWidget(const BookingKonsultasiApp());
     await tester.pumpAndSettle();
 
-    // Buka detail booking menunggu lalu masuk ke edit.
     await tester.tap(find.text('Bimbingan bab 1 proposal skripsi'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ubah Booking'));
@@ -326,7 +458,7 @@ void main() {
 
     expect(find.text('Ubah Booking'), findsOneWidget);
     await tester.enterText(
-      find.byType(TextFormField),
+      find.byType(TextFormField).last,
       'Revisi bab 1 setelah seminar',
     );
     await tester.ensureVisible(find.text('Simpan Perubahan'));
@@ -336,7 +468,6 @@ void main() {
 
     expect(find.text('Revisi bab 1 setelah seminar'), findsOneWidget);
 
-    // Paksa buka route edit untuk booking berstatus dikonfirmasi -> ditolak form.
     Get.toNamed(Routes.bookingEditPath(2));
     await tester.pumpAndSettle();
     expect(find.text('Booking Tidak Dapat Diubah'), findsOneWidget);

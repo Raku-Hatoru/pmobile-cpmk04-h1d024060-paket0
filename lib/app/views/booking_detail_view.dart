@@ -11,6 +11,59 @@ import 'widgets/status_badge.dart';
 class BookingDetailView extends GetView<BookingDetailController> {
   const BookingDetailView({super.key});
 
+  Future<void> _confirmCancel() async {
+    final confirmed = await Get.dialog<bool>(
+      AlertDialog(
+        title: const Text('Batalkan Booking?'),
+        content: const Text(
+          'Status booking akan diubah menjadi batal sehingga slot dapat dipesan kembali.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back<bool>(result: false),
+            child: const Text('Tidak'),
+          ),
+          FilledButton(
+            onPressed: () => Get.back<bool>(result: true),
+            child: const Text('Ya, Batalkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await controller.cancelCurrentBooking();
+    }
+  }
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    final colorScheme = Theme.of(context).colorScheme;
+    final confirmed = await Get.dialog<bool>(
+      AlertDialog(
+        title: const Text('Hapus Booking?'),
+        content: const Text(
+          'Data booking ini akan dihapus permanen dan tidak dapat dikembalikan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Get.back<bool>(result: false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.error,
+              foregroundColor: colorScheme.onError,
+            ),
+            onPressed: () => Get.back<bool>(result: true),
+            child: const Text('Ya, Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await controller.deleteCurrentBooking();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -63,6 +116,8 @@ class BookingDetailView extends GetView<BookingDetailController> {
           );
         }
 
+        final isActionLoading = controller.isActionLoading.value;
+
         return RefreshIndicator(
           onRefresh: controller.fetchDetail,
           child: SingleChildScrollView(
@@ -73,7 +128,16 @@ class BookingDetailView extends GetView<BookingDetailController> {
               children: [
                 _DetailCard(booking: booking),
                 const SizedBox(height: 16),
-                _ActionSection(booking: booking),
+                _ActionSection(
+                  booking: booking,
+                  isActionLoading: isActionLoading,
+                  onEdit: () => Get.toNamed(
+                    Routes.bookingEditPath(booking.id),
+                    arguments: booking,
+                  ),
+                  onCancel: _confirmCancel,
+                  onDelete: () => _confirmDelete(context),
+                ),
               ],
             ),
           ),
@@ -226,18 +290,19 @@ class _InfoRow extends StatelessWidget {
 }
 
 class _ActionSection extends StatelessWidget {
-  const _ActionSection({required this.booking});
+  const _ActionSection({
+    required this.booking,
+    required this.isActionLoading,
+    required this.onEdit,
+    required this.onCancel,
+    required this.onDelete,
+  });
 
   final Booking booking;
-
-  void _showPendingFeatureMessage(String actionName) {
-    Get.snackbar(
-      'Segera Hadir',
-      'Aksi $actionName akan diaktifkan pada inkremen berikutnya',
-      snackPosition: SnackPosition.TOP,
-      margin: const EdgeInsets.all(16),
-    );
-  }
+  final bool isActionLoading;
+  final VoidCallback onEdit;
+  final VoidCallback onCancel;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -265,16 +330,13 @@ class _ActionSection extends StatelessWidget {
       children: [
         if (booking.dapatDiubah) ...[
           FilledButton.icon(
-            onPressed: () => Get.toNamed(
-              Routes.bookingEditPath(booking.id),
-              arguments: booking,
-            ),
+            onPressed: isActionLoading ? null : onEdit,
             icon: const Icon(Icons.edit_outlined),
             label: const Text('Ubah Booking'),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
-            onPressed: () => _showPendingFeatureMessage('batalkan booking'),
+            onPressed: isActionLoading ? null : onCancel,
             icon: const Icon(Icons.cancel_outlined),
             label: const Text('Batalkan Booking'),
           ),
@@ -282,7 +344,7 @@ class _ActionSection extends StatelessWidget {
         ],
         if (booking.dapatDihapus)
           OutlinedButton.icon(
-            onPressed: () => _showPendingFeatureMessage('hapus booking'),
+            onPressed: isActionLoading ? null : onDelete,
             style: OutlinedButton.styleFrom(
               foregroundColor: colorScheme.error,
               side: BorderSide(color: colorScheme.error),

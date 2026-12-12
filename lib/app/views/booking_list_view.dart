@@ -13,6 +13,8 @@ class BookingListView extends GetView<BookingListController> {
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Daftar Booking'),
@@ -29,63 +31,214 @@ class BookingListView extends GetView<BookingListController> {
         icon: const Icon(Icons.add),
         label: const Text('Tambah'),
       ),
-      body: Obx(() {
-        if (controller.isLoading.value && controller.bookings.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 12),
-                Text('Memuat daftar booking...'),
-              ],
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: TextField(
+              controller: controller.searchController,
+              onChanged: controller.onSearchChanged,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Cari topik konsultasi...',
+                prefixIcon: const Icon(Icons.search),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                isDense: true,
+                suffixIcon: Obx(
+                  () => controller.searchQuery.value.isNotEmpty
+                      ? IconButton(
+                          onPressed: controller.clearSearch,
+                          tooltip: 'Hapus pencarian',
+                          icon: const Icon(Icons.clear),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ),
             ),
-          );
-        }
+          ),
+          Obx(() {
+            final refreshError = controller.refreshErrorMessage.value;
+            if (refreshError.isEmpty) return const SizedBox.shrink();
+            return Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.wifi_off_rounded,
+                    size: 18,
+                    color: colorScheme.onErrorContainer,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      refreshError,
+                      style: TextStyle(color: colorScheme.onErrorContainer),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: controller.refreshBookings,
+                    child: const Text('Coba Lagi'),
+                  ),
+                ],
+              ),
+            );
+          }),
+          Expanded(
+            child: Obx(() {
+              if (controller.isLoading.value && controller.bookings.isEmpty) {
+                return const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 12),
+                      Text('Memuat daftar booking...'),
+                    ],
+                  ),
+                );
+              }
 
-        if (controller.errorMessage.value.isNotEmpty &&
-            controller.bookings.isEmpty) {
-          return _ErrorState(
-            message: controller.errorMessage.value,
-            onRetry: controller.fetchBookings,
-          );
-        }
+              if (controller.errorMessage.value.isNotEmpty &&
+                  controller.bookings.isEmpty) {
+                return _ErrorState(
+                  message: controller.errorMessage.value,
+                  onRetry: controller.fetchBookings,
+                );
+              }
 
-        if (controller.bookings.isEmpty) {
-          return RefreshIndicator(
-            onRefresh: controller.refreshBookings,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(24),
-              children: const [
-                SizedBox(height: 100),
-                _EmptyState(),
-              ],
-            ),
-          );
-        }
+              if (controller.bookings.isEmpty) {
+                return RefreshIndicator(
+                  onRefresh: controller.refreshBookings,
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      const SizedBox(height: 80),
+                      _EmptyState(query: controller.searchQuery.value),
+                    ],
+                  ),
+                );
+              }
 
-        return RefreshIndicator(
-          onRefresh: controller.refreshBookings,
-          child: ListView.separated(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(16),
-            itemCount: controller.bookings.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final booking = controller.bookings[index];
-              return _BookingCard(
-                booking: booking,
-                onTap: () => Get.toNamed(
-                  Routes.bookingDetailPath(booking.id),
-                  arguments: booking,
+              final showFooter = controller.isLoadingMore.value ||
+                  controller.loadMoreErrorMessage.value.isNotEmpty ||
+                  !controller.hasMore.value;
+
+              return RefreshIndicator(
+                onRefresh: controller.refreshBookings,
+                child: ListView.separated(
+                  controller: controller.scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
+                  itemCount: controller.bookings.length + (showFooter ? 1 : 0),
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) {
+                    if (index >= controller.bookings.length) {
+                      return _PaginationFooter(
+                        isLoadingMore: controller.isLoadingMore.value,
+                        errorMessage: controller.loadMoreErrorMessage.value,
+                        hasMore: controller.hasMore.value,
+                        onRetry: controller.loadMore,
+                      );
+                    }
+
+                    final booking = controller.bookings[index];
+                    return _BookingCard(
+                      booking: booking,
+                      onTap: () => Get.toNamed(
+                        Routes.bookingDetailPath(booking.id),
+                        arguments: booking,
+                      ),
+                    );
+                  },
                 ),
               );
-            },
+            }),
           ),
-        );
-      }),
+        ],
+      ),
     );
+  }
+}
+
+class _PaginationFooter extends StatelessWidget {
+  const _PaginationFooter({
+    required this.isLoadingMore,
+    required this.errorMessage,
+    required this.hasMore,
+    required this.onRetry,
+  });
+
+  final bool isLoadingMore;
+  final String errorMessage;
+  final bool hasMore;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    if (isLoadingMore) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              SizedBox(width: 10),
+              Text('Memuat data berikutnya...'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (errorMessage.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          children: [
+            Text(
+              errorMessage,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba Lagi'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!hasMore) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Center(
+          child: Text(
+            'Semua booking telah ditampilkan',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
+        ),
+      );
+    }
+
+    return const SizedBox.shrink();
   }
 }
 
@@ -208,30 +361,37 @@ class _BookingCard extends StatelessWidget {
 }
 
 class _EmptyState extends StatelessWidget {
-  const _EmptyState();
+  const _EmptyState({required this.query});
+
+  final String query;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final hasSearch = query.trim().isNotEmpty;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(
-          Icons.event_note_outlined,
+          hasSearch ? Icons.search_off_rounded : Icons.event_note_outlined,
           size: 56,
           color: colorScheme.outline,
         ),
         const SizedBox(height: 12),
         Text(
-          'Belum ada booking konsultasi',
+          hasSearch
+              ? 'Topik tidak ditemukan'
+              : 'Belum ada booking konsultasi',
           style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 6),
         Text(
-          'Tarik ke bawah untuk memuat ulang atau buat jadwal baru pada inkremen berikutnya.',
+          hasSearch
+              ? 'Tidak ada booking dengan topik "${query.trim()}".'
+              : 'Tekan tombol Tambah di pojok kanan bawah untuk memesan jadwal konsultasi.',
           style: textTheme.bodyMedium?.copyWith(
             color: colorScheme.onSurfaceVariant,
           ),

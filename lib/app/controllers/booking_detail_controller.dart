@@ -1,8 +1,12 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import '../models/booking.dart';
 import '../services/booking_service.dart';
 import '../utils/error_mapper.dart';
+import 'booking_list_controller.dart';
 
 /// Controller untuk halaman detail booking konsultasi.
 class BookingDetailController extends GetxController {
@@ -13,6 +17,7 @@ class BookingDetailController extends GetxController {
 
   final Rxn<Booking> booking = Rxn<Booking>();
   final isLoading = true.obs;
+  final isActionLoading = false.obs;
   final errorMessage = ''.obs;
 
   late final int bookingId;
@@ -57,5 +62,85 @@ class BookingDetailController extends GetxController {
     } finally {
       isLoading.value = false;
     }
+  }
+
+  /// Mengubah status booking ke `batal` (hanya valid dari `menunggu`).
+  Future<bool> cancelCurrentBooking() async {
+    final current = booking.value;
+    if (current == null || !current.dapatDiubah) {
+      _showSnackbar(
+        'Aksi Ditolak',
+        'Hanya booking berstatus menunggu yang dapat dibatalkan',
+        isError: true,
+      );
+      return false;
+    }
+
+    isActionLoading.value = true;
+    try {
+      final updated = await _bookingRepository.cancelBooking(current.id);
+      booking.value = updated;
+      if (Get.isRegistered<BookingListController>()) {
+        final listController = Get.find<BookingListController>();
+        listController.upsertBookingLocally(updated);
+        unawaited(listController.refreshBookings());
+      }
+      _showSnackbar('Berhasil', 'Booking berhasil dibatalkan', isError: false);
+      return true;
+    } catch (error) {
+      _showSnackbar('Gagal Membatalkan', ErrorMapper.map(error), isError: true);
+      return false;
+    } finally {
+      isActionLoading.value = false;
+    }
+  }
+
+  /// Menghapus booking (berlaku untuk status `menunggu` atau `batal`).
+  Future<bool> deleteCurrentBooking() async {
+    final current = booking.value;
+    if (current == null || !current.dapatDihapus) {
+      _showSnackbar(
+        'Aksi Ditolak',
+        'Booking ini tidak dapat dihapus',
+        isError: true,
+      );
+      return false;
+    }
+
+    isActionLoading.value = true;
+    try {
+      await _bookingRepository.deleteBooking(current.id);
+      if (Get.isRegistered<BookingListController>()) {
+        final listController = Get.find<BookingListController>();
+        listController.removeBookingLocally(current.id);
+        unawaited(listController.refreshBookings());
+      }
+      if (Get.key.currentState?.canPop() == true) {
+        Get.back<bool>(result: true);
+      }
+      _showSnackbar('Berhasil', 'Booking berhasil dihapus', isError: false);
+      return true;
+    } catch (error) {
+      _showSnackbar('Gagal Menghapus', ErrorMapper.map(error), isError: true);
+      return false;
+    } finally {
+      isActionLoading.value = false;
+    }
+  }
+
+  void _showSnackbar(
+    String title,
+    String message, {
+    required bool isError,
+  }) {
+    if (Get.overlayContext == null) return;
+    Get.snackbar(
+      title,
+      message,
+      snackPosition: SnackPosition.TOP,
+      margin: const EdgeInsets.all(16),
+      backgroundColor: isError ? Colors.red.shade50 : Colors.green.shade50,
+      colorText: isError ? Colors.red.shade900 : Colors.green.shade900,
+    );
   }
 }
