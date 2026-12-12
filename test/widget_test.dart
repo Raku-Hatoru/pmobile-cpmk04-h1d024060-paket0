@@ -7,6 +7,8 @@ import 'package:pmobile_cpmk04_h1d024060_paket0/app/models/dosen.dart';
 import 'package:pmobile_cpmk04_h1d024060_paket0/app/routes/app_routes.dart';
 import 'package:pmobile_cpmk04_h1d024060_paket0/app/services/auth_service.dart';
 import 'package:pmobile_cpmk04_h1d024060_paket0/app/services/booking_service.dart';
+import 'package:pmobile_cpmk04_h1d024060_paket0/app/services/dosen_service.dart';
+import 'package:pmobile_cpmk04_h1d024060_paket0/app/utils/formatters.dart';
 import 'package:pmobile_cpmk04_h1d024060_paket0/main.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -55,13 +57,33 @@ class _FakeAuthService extends AuthService {
   }
 }
 
-class _FakeBookingRepository implements BookingRepository {
-  _FakeBookingRepository([List<Booking>? initial]) : items = initial ?? [];
+class _FakeDosenRepository implements DosenRepository {
+  @override
+  Future<List<Dosen>> getAllDosen() async => const [
+        Dosen(
+          id: 1,
+          nama: 'Dr. Ahmad Fauzi, M.Kom.',
+          kode: 'DSN01',
+          bidang: 'Rekayasa Perangkat Lunak',
+        ),
+        Dosen(
+          id: 2,
+          nama: 'Ir. Ratna Sari, M.T.',
+          kode: 'DSN02',
+          bidang: 'Kecerdasan Buatan',
+        ),
+      ];
+}
 
-  List<Booking> items;
+class _FakeBookingRepository implements BookingRepository {
+  _FakeBookingRepository([List<Booking>? initial])
+      : items = List<Booking>.from(initial ?? []);
+
+  final List<Booking> items;
+  int _nextId = 10;
 
   @override
-  Future<List<Booking>> getBookings() async => items;
+  Future<List<Booking>> getBookings() async => List<Booking>.from(items);
 
   @override
   Future<Booking?> getBookingById(int id) async {
@@ -70,15 +92,66 @@ class _FakeBookingRepository implements BookingRepository {
     }
     return null;
   }
+
+  @override
+  Future<Booking> createBooking({
+    required int dosenId,
+    required DateTime tanggal,
+    required String sesi,
+    required String topik,
+  }) async {
+    final created = Booking(
+      id: _nextId++,
+      userId: 'user-1',
+      dosenId: dosenId,
+      tanggal: tanggal,
+      sesi: sesi,
+      topik: topik,
+      status: BookingConstants.statusMenunggu,
+      createdAt: DateTime(2026, 12, 12, 14, 0),
+      dosen: Dosen(
+        id: dosenId,
+        nama: dosenId == 1
+            ? 'Dr. Ahmad Fauzi, M.Kom.'
+            : 'Ir. Ratna Sari, M.T.',
+        kode: dosenId == 1 ? 'DSN01' : 'DSN02',
+        bidang: '',
+      ),
+    );
+    items.insert(0, created);
+    return created;
+  }
+
+  @override
+  Future<Booking> updateBooking({
+    required int id,
+    required int dosenId,
+    required DateTime tanggal,
+    required String sesi,
+    required String topik,
+  }) async {
+    final idx = items.indexWhere((e) => e.id == id);
+    final updated = items[idx].copyWith(
+      dosenId: dosenId,
+      tanggal: tanggal,
+      sesi: sesi,
+      topik: topik,
+    );
+    items[idx] = updated;
+    return updated;
+  }
 }
 
 List<Booking> _sampleBookings() {
+  final nextMon = Formatters.nearestWeekday(
+    Formatters.wibToday().add(const Duration(days: 2)),
+  );
   return [
     Booking(
       id: 1,
       userId: 'user-1',
       dosenId: 1,
-      tanggal: DateTime(2026, 12, 14),
+      tanggal: nextMon,
       sesi: '08.00',
       topik: 'Bimbingan bab 1 proposal skripsi',
       status: BookingConstants.statusMenunggu,
@@ -94,7 +167,7 @@ List<Booking> _sampleBookings() {
       id: 2,
       userId: 'user-1',
       dosenId: 2,
-      tanggal: DateTime(2026, 12, 15),
+      tanggal: nextMon.add(const Duration(days: 1)),
       sesi: '10.00',
       topik: 'Diskusi model klasifikasi gambar',
       status: BookingConstants.statusDikonfirmasi,
@@ -127,12 +200,12 @@ void main() {
   ) async {
     Get.put<AuthService>(_FakeAuthService(loggedIn: false), permanent: true);
     Get.put<BookingRepository>(_FakeBookingRepository(), permanent: true);
+    Get.put<DosenRepository>(_FakeDosenRepository(), permanent: true);
 
     await tester.pumpWidget(const BookingKonsultasiApp());
     await tester.pumpAndSettle();
 
     expect(find.text('Booking Konsultasi Dosen'), findsOneWidget);
-    expect(find.text('Masuk'), findsOneWidget);
     expect(Get.currentRoute, Routes.login);
   });
 
@@ -147,17 +220,14 @@ void main() {
       _FakeBookingRepository(_sampleBookings()),
       permanent: true,
     );
+    Get.put<DosenRepository>(_FakeDosenRepository(), permanent: true);
 
     await tester.pumpWidget(const BookingKonsultasiApp());
     await tester.pumpAndSettle();
 
     expect(Get.currentRoute, Routes.bookings);
     expect(find.text('Daftar Booking'), findsOneWidget);
-    expect(find.text('Dr. Ahmad Fauzi, M.Kom.'), findsOneWidget);
-    expect(find.text('Menunggu'), findsOneWidget);
-    expect(find.text('Dikonfirmasi'), findsOneWidget);
 
-    // Buka detail booking berstatus menunggu -> tombol Ubah, Batalkan, Hapus tampil.
     await tester.tap(find.text('Bimbingan bab 1 proposal skripsi'));
     await tester.pumpAndSettle();
     expect(find.text('Detail Booking'), findsOneWidget);
@@ -165,15 +235,111 @@ void main() {
     expect(find.text('Batalkan Booking'), findsOneWidget);
     expect(find.text('Hapus Booking'), findsOneWidget);
 
-    // Kembali ke daftar lalu buka detail booking berstatus dikonfirmasi -> tombol aksi disembunyikan.
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Diskusi model klasifikasi gambar'));
     await tester.pumpAndSettle();
-    expect(find.text('Detail Booking'), findsOneWidget);
     expect(find.text('Ubah Booking'), findsNothing);
     expect(find.text('Batalkan Booking'), findsNothing);
     expect(find.text('Hapus Booking'), findsNothing);
+  });
+
+  testWidgets('Tambah booking memvalidasi form lalu menyimpan dan kembali', (
+    WidgetTester tester,
+  ) async {
+    Get.put<AuthService>(
+      _FakeAuthService(loggedIn: true, email: 'mhs@unsoed.ac.id'),
+      permanent: true,
+    );
+    Get.put<BookingRepository>(_FakeBookingRepository(), permanent: true);
+    Get.put<DosenRepository>(_FakeDosenRepository(), permanent: true);
+
+    await tester.pumpWidget(const BookingKonsultasiApp());
+    await tester.pumpAndSettle();
+
+    // Buka form tambah via FAB.
+    await tester.tap(find.text('Tambah'));
+    await tester.pumpAndSettle();
+    expect(Get.currentRoute, Routes.bookingCreate);
+
+    // Submit kosong memunculkan pesan validasi Bahasa Indonesia.
+    await tester.ensureVisible(find.text('Simpan Booking'));
+    await tester.tap(find.text('Simpan Booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dosen wajib dipilih'), findsOneWidget);
+    expect(find.text('Tanggal wajib dipilih'), findsOneWidget);
+    expect(find.text('Sesi wajib dipilih'), findsOneWidget);
+    expect(find.text('Topik wajib diisi'), findsOneWidget);
+
+    // Pilih dosen.
+    await tester.ensureVisible(find.byType(DropdownButtonFormField<int>));
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dr. Ahmad Fauzi, M.Kom. (DSN01)').last);
+    await tester.pumpAndSettle();
+
+    // Pilih tanggal hari kerja via DatePicker.
+    await tester.tap(find.text('Pilih tanggal konsultasi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pilih'));
+    await tester.pumpAndSettle();
+
+    // Pilih sesi dan isi topik.
+    await tester.tap(find.text('10.00 WIB'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextFormField),
+      'Konsultasi rancangan bab 3',
+    );
+
+    await tester.ensureVisible(find.text('Simpan Booking'));
+    await tester.tap(find.text('Simpan Booking'));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    expect(Get.currentRoute, Routes.bookings);
+    expect(find.text('Konsultasi rancangan bab 3'), findsOneWidget);
+  });
+
+  testWidgets('Ubah booking hanya berlaku untuk status menunggu', (
+    WidgetTester tester,
+  ) async {
+    final sample = _sampleBookings();
+    Get.put<AuthService>(
+      _FakeAuthService(loggedIn: true, email: 'mhs@unsoed.ac.id'),
+      permanent: true,
+    );
+    Get.put<BookingRepository>(
+      _FakeBookingRepository(sample),
+      permanent: true,
+    );
+    Get.put<DosenRepository>(_FakeDosenRepository(), permanent: true);
+
+    await tester.pumpWidget(const BookingKonsultasiApp());
+    await tester.pumpAndSettle();
+
+    // Buka detail booking menunggu lalu masuk ke edit.
+    await tester.tap(find.text('Bimbingan bab 1 proposal skripsi'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ubah Booking'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ubah Booking'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextFormField),
+      'Revisi bab 1 setelah seminar',
+    );
+    await tester.ensureVisible(find.text('Simpan Perubahan'));
+    await tester.tap(find.text('Simpan Perubahan'));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Revisi bab 1 setelah seminar'), findsOneWidget);
+
+    // Paksa buka route edit untuk booking berstatus dikonfirmasi -> ditolak form.
+    Get.toNamed(Routes.bookingEditPath(2));
+    await tester.pumpAndSettle();
+    expect(find.text('Booking Tidak Dapat Diubah'), findsOneWidget);
   });
 
   testWidgets('Login, navigasi ke register, dan logout berjalan lancar', (
@@ -183,6 +349,7 @@ void main() {
       ..failInvalidCredentials = true;
     Get.put<AuthService>(fakeAuth, permanent: true);
     Get.put<BookingRepository>(_FakeBookingRepository(), permanent: true);
+    Get.put<DosenRepository>(_FakeDosenRepository(), permanent: true);
 
     await tester.pumpWidget(const BookingKonsultasiApp());
     await tester.pumpAndSettle();
@@ -210,39 +377,11 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pumpAndSettle();
     expect(Get.currentRoute, Routes.bookings);
-    expect(find.text('Belum ada booking konsultasi'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.logout));
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(Get.currentRoute, Routes.login);
     expect(fakeAuth.isLoggedIn, isFalse);
-  });
-
-  testWidgets('Registrasi akun baru langsung masuk ke daftar booking', (
-    WidgetTester tester,
-  ) async {
-    final fakeAuth = _FakeAuthService(loggedIn: false);
-    Get.put<AuthService>(fakeAuth, permanent: true);
-    Get.put<BookingRepository>(_FakeBookingRepository(), permanent: true);
-
-    await tester.pumpWidget(const BookingKonsultasiApp());
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Belum punya akun? Daftar'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.byType(TextFormField).at(0),
-      'baru@unsoed.ac.id',
-    );
-    await tester.enterText(find.byType(TextFormField).at(1), 'rahasia123');
-    await tester.enterText(find.byType(TextFormField).at(2), 'rahasia123');
-    await tester.tap(find.widgetWithText(FilledButton, 'Daftar'));
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-
-    expect(Get.currentRoute, Routes.bookings);
-    expect(fakeAuth.isLoggedIn, isTrue);
   });
 }

@@ -4,6 +4,21 @@ import 'package:intl/intl.dart';
 class Formatters {
   Formatters._();
 
+  /// Mengembalikan tanggal hari ini menurut zona waktu WIB (UTC+7).
+  static DateTime wibToday([DateTime? now]) {
+    final wibNow = (now ?? DateTime.now()).toUtc().add(const Duration(hours: 7));
+    return DateTime(wibNow.year, wibNow.month, wibNow.day);
+  }
+
+  /// Mengembalikan hari kerja terdekat (>= [from]) untuk initialDate DatePicker.
+  static DateTime nearestWeekday(DateTime from) {
+    var date = DateTime(from.year, from.month, from.day);
+    while (date.weekday > DateTime.friday) {
+      date = date.add(const Duration(days: 1));
+    }
+    return date;
+  }
+
   /// Format tanggal ISO (`YYYY-MM-DD`) untuk query/payload Supabase.
   static String toApiDate(DateTime date) {
     final y = date.year.toString().padLeft(4, '0');

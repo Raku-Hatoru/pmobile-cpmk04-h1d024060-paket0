@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../controllers/booking_detail_controller.dart';
 import '../models/booking.dart';
+import '../routes/app_routes.dart';
 import '../utils/formatters.dart';
 import 'widgets/status_badge.dart';
 
@@ -264,7 +265,10 @@ class _ActionSection extends StatelessWidget {
       children: [
         if (booking.dapatDiubah) ...[
           FilledButton.icon(
-            onPressed: () => _showPendingFeatureMessage('ubah booking'),
+            onPressed: () => Get.toNamed(
+              Routes.bookingEditPath(booking.id),
+              arguments: booking,
+            ),
             icon: const Icon(Icons.edit_outlined),
             label: const Text('Ubah Booking'),
           ),

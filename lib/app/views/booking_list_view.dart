@@ -24,6 +24,11 @@ class BookingListView extends GetView<BookingListController> {
           ),
         ],
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => Get.toNamed(Routes.bookingCreate),
+        icon: const Icon(Icons.add),
+        label: const Text('Tambah'),
+      ),
       body: Obx(() {
         if (controller.isLoading.value && controller.bookings.isEmpty) {
           return const Center(
